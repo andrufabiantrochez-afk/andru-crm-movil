@@ -99,6 +99,46 @@
         .btn-black-days.active { background: linear-gradient(135deg, #000000 0%, #1e293b 100%); color: #fde047; border-color: #fde047; box-shadow: 0 0 12px rgba(245, 158, 11, 0.55); }
 
         .black-days-banner { display: none; background: linear-gradient(90deg, #090d16 0%, #1e293b 60%, #78350f 100%); color: #fde047; padding: 9px 14px; font-size: 11.5px; font-weight: 800; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 2px solid #f59e0b; }
+        .progreso-contacto-bar {
+            display: none;
+            background: var(--bg-surface);
+            border-bottom: 1.5px solid var(--border-color);
+            padding: 8px 14px;
+            font-size: 11.5px;
+            font-weight: 800;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .progreso-contacto-bar .pill-stat {
+            padding: 4px 9px;
+            border-radius: 14px;
+            font-size: 11px;
+            font-weight: 800;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+        .progreso-contacto-bar .pill-enviados {
+            background: #d1fae5;
+            color: #065f46;
+            border-color: #6ee7b7;
+        }
+        .progreso-contacto-bar .pill-faltan {
+            background: #fef3c7;
+            color: #92400e;
+            border-color: #fcd34d;
+        }
+        body.dark-mode .progreso-contacto-bar .pill-enviados {
+            background: rgba(16,185,129,0.22);
+            color: #34d399;
+            border-color: rgba(16,185,129,0.4);
+        }
+        body.dark-mode .progreso-contacto-bar .pill-faltan {
+            background: rgba(245,158,11,0.22);
+            color: #fbbf24;
+            border-color: rgba(245,158,11,0.4);
+        }
         .black-days-banner button { background: #f59e0b; color: #0f172a; border: none; padding: 4px 9px; border-radius: 6px; font-size: 10.5px; font-weight: 900; cursor: pointer; white-space: nowrap; }
 
         .nav-tabs { display: flex; background: var(--bg-surface); padding: 8px 15px; gap: 8px; overflow-x: auto; border-bottom: 1px solid var(--border-color); }
@@ -498,6 +538,15 @@
         <button class="tab-btn" id="tab-btn-prospectos" onclick="cambiarVista('prospectos')">👤 Prospectos</button>
         <button class="tab-btn" id="tab-btn-datos_black" onclick="cambiarVista('datos_black')" style="border-color:#f59e0b;">🖤 Datos Black</button>
         <button class="tab-btn" id="tab-btn-ganados" onclick="cambiarVista('ganados')">✅ Ventas Logradas</button>
+    </div>
+
+    <!-- INDICADOR DE AVANCE DE CONTACTO (ENVIADOS VS FALTANTES) -->
+    <div class="progreso-contacto-bar" id="barra-progreso-contacto">
+        <span id="txt-progreso-contacto" style="color:var(--text-primary);">📊 Avance de gestión:</span>
+        <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="pill-stat pill-enviados" id="btn-stat-enviados" onclick="filtrarPorEstadoContactoRapido('ya_contactados')">✅ Escritos: 0</button>
+            <button type="button" class="pill-stat pill-faltan" id="btn-stat-faltan" onclick="filtrarPorEstadoContactoRapido('sin_contactar')">⏳ Faltan: 0</button>
+        </div>
     </div>
 
     <!-- SUBMENÚ PARA COBROS -->
@@ -2056,6 +2105,8 @@
                 }
             }
 
+            const idEnviado = contextoWppActual.idDoc;
+            sessionStorage.setItem('andru_scroll_id_doc', idEnviado);
             cerrarModalWpp();
             filtrarLista();
         }
@@ -2184,18 +2235,9 @@
 
             let fechaHoy = new Date();
             let diaActualNum = fechaHoy.getDate();
-            const TAMANO_LOTE_RENDER = 45;
-            let indiceRenderActual = 0;
+            const fragmento = document.createDocumentFragment();
 
-            function renderizarLoteTarjetas() {
-                const btnVerMasExistente = document.getElementById('btn-cargar-mas-tarjetas');
-                if (btnVerMasExistente) btnVerMasExistente.remove();
-
-                const fragmento = document.createDocumentFragment();
-                const limite = Math.min(indiceRenderActual + TAMANO_LOTE_RENDER, lista.length);
-
-                for (let idxLista = indiceRenderActual; idxLista < limite; idxLista++) {
-                    const item = lista[idxLista];
+            lista.forEach(item => {
                 try {
                     let nombre = (limpiarTextoSeguro(item.titular || item.nombre || item.nombreCompleto || item.cliente) || "Sin Nombre").toUpperCase();
                     let cedula = limpiarTextoSeguro(item.cedula || item.cedula_cliente || item.cedula_prospecto || item.idDoc) || "---";
@@ -2376,22 +2418,19 @@
                 }
             }
 
-                contenedor.appendChild(fragmento);
-                indiceRenderActual = limite;
+            });
+            contenedor.appendChild(fragmento);
 
-                if (indiceRenderActual < lista.length) {
-                    const restantes = lista.length - indiceRenderActual;
-                    const btnMas = document.createElement('button');
-                    btnMas.id = 'btn-cargar-mas-tarjetas';
-                    btnMas.type = 'button';
-                    btnMas.style.cssText = 'width:100%; padding:12px; margin:8px 0 18px 0; background:#003380; color:#fff; border:none; border-radius:10px; font-weight:800; font-size:13px; cursor:pointer; box-shadow:0 3px 8px rgba(0,51,128,0.2);';
-                    btnMas.innerText = `⬇️ Mostrar más registros (${restantes} restantes)`;
-                    btnMas.onclick = renderizarLoteTarjetas;
-                    contenedor.appendChild(btnMas);
+            const idScrollPendiente = sessionStorage.getItem('andru_scroll_id_doc');
+            if (idScrollPendiente) {
+                sessionStorage.removeItem('andru_scroll_id_doc');
+                const tarjetaDestino = document.getElementById(`card-doc-${idScrollPendiente}`);
+                if (tarjetaDestino) {
+                    setTimeout(() => {
+                        tarjetaDestino.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 80);
                 }
             }
-
-            renderizarLoteTarjetas();
         }
 
         async function subirFirmaDesdeMovil(event) {
@@ -3163,7 +3202,40 @@
                 }
             });
 
+            actualizarBarraProgresoContacto();
             renderizarTarjetas(filtrados);
+        }
+
+        function actualizarBarraProgresoContacto() {
+            const barra = document.getElementById('barra-progreso-contacto');
+            if (!barra) return;
+
+            if (vistaActual === 'reporte' && !modoBlackDaysActivo) {
+                barra.style.display = 'none';
+                return;
+            }
+
+            let totalBase = registrosGlobales.length;
+            let escritos = 0;
+
+            registrosGlobales.forEach(item => {
+                const yaCont = (parseInt(item.intentos_contacto, 10) || 0) > 0 || Boolean(limpiarTextoSeguro(item.ultimo_wpp_enviado));
+                if (yaCont) escritos++;
+            });
+
+            let faltan = Math.max(0, totalBase - escritos);
+
+            barra.style.display = 'flex';
+            document.getElementById('txt-progreso-contacto').innerHTML = `💬 Has escrito a <strong style="color:#059669;">${escritos}</strong> y te faltan <strong style="color:#d97706;">${faltan}</strong>`;
+            document.getElementById('btn-stat-enviados').innerText = `✅ Escritos: ${escritos}`;
+            document.getElementById('btn-stat-faltan').innerText = `⏳ Faltan: ${faltan}`;
+        }
+
+        function filtrarPorEstadoContactoRapido(criterio) {
+            const select = document.getElementById('select-criterio');
+            if (!select) return;
+            select.value = (select.value === criterio) ? 'todo' : criterio;
+            filtrarLista();
         }
 
         // =========================================================================
