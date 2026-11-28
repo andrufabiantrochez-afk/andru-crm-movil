@@ -930,10 +930,48 @@
         }
         const db = firebase.firestore();
 
-        // MODO OFFLINE REAL (CACHÉ PERSISTENTE DE FIRESTORE)
-        db.enablePersistence({ synchronizeTabs: true }).catch(err => {
-            console.warn("Persistencia offline:", err.code);
+        // MODO OFFLINE SEGURO (SIN BLOQUEO DE PESTAÑAS EN MÓVIL)
+        db.enablePersistence().catch(err => {
+            console.warn("Persistencia offline omitida:", err.code);
         });
+
+        // HELPER DE CONSULTA CON TIMEOUT Y FALLBACK DE CACHÉ PARA EVITAR BLOQUEOS EN RED MÓVIL
+        async function obtenerColeccionSegura(refConsulta, msTimeout = 8000) {
+            const conTimeout = (prom) => Promise.race([
+                prom,
+                new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT_FIREBASE")), msTimeout))
+            ]);
+            try {
+                return await conTimeout(refConsulta.get());
+            } catch (err) {
+                if (err && err.message === "TIMEOUT_FIREBASE") {
+                    try {
+                        const snapCache = await refConsulta.get({ source: 'cache' });
+                        if (snapCache && !snapCache.empty) return snapCache;
+                    } catch (eCache) {}
+                    throw new Error("Tiempo de espera agotado al conectar con Firebase. Revisa tu conexión o recarga.");
+                }
+                throw err;
+            }
+        }
+
+        async function obtenerDocSeguro(refDoc, msTimeout = 8000) {
+            const conTimeout = (prom) => Promise.race([
+                prom,
+                new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT_FIREBASE")), msTimeout))
+            ]);
+            try {
+                return await conTimeout(refDoc.get());
+            } catch (err) {
+                if (err && err.message === "TIMEOUT_FIREBASE") {
+                    try {
+                        return await refDoc.get({ source: 'cache' });
+                    } catch (eCache) {}
+                    throw new Error("Tiempo de espera agotado al leer documento en Firebase.");
+                }
+                throw err;
+            }
+        }
 
         function actualizarIndicadorRed() {
             const badge = document.getElementById('badge-red-estado');
@@ -1602,9 +1640,9 @@
             if (modoBlackDaysActivo) {
                 try {
                     const [snapPros, snapRen, snapAfil] = await Promise.all([
-                        db.collection('prospectos').get(),
-                        db.collection('renovaciones').get(),
-                        db.collection('afiliados').get()
+                        obtenerColeccionSegura(db.collection('prospectos')),
+                        obtenerColeccionSegura(db.collection('renovaciones')),
+                        obtenerColeccionSegura(db.collection('afiliados'))
                     ]);
 
                     registrosGlobales = [];
@@ -1666,7 +1704,7 @@
                 try {
                     let mapaMembresias = {};
                     try {
-                        const snapAfil = await db.collection('afiliados').get();
+                        const snapAfil = await obtenerColeccionSegura(db.collection('afiliados'));
                         snapAfil.forEach(docA => {
                             let da = docA.data();
                             let mem = limpiarTextoSeguro(da.membresia || da.contrato || da.numero_membresia);
@@ -1676,7 +1714,7 @@
                     } catch (e) {}
 
                     const docRef = db.collection('reportes_acumulados').doc('semana_actual');
-                    const docSnap = await docRef.get();
+                    const docSnap = await obtenerDocSeguro(docRef);
                     registrosGlobales = [];
                     itemsReporteCrudos = [];
                     firmaReporteNube = await obtenerFirmaDeFirebase();
@@ -1727,7 +1765,7 @@
             try {
                 let mapaDatosAfiliados = {};
                 if (vistaActual === 'renovaciones' || vistaActual === 'ganados') {
-                    const snapAfiliados = await db.collection("afiliados").get();
+                    const snapAfiliados = await obtenerColeccionSegura(db.collection("afiliados"));
                     snapAfiliados.forEach(docA => {
                         let dataA = docA.data();
                         let ced = limpiarTextoSeguro(dataA.cedula || dataA.cedula_cliente).replace(/^0+/, '');
@@ -1735,7 +1773,7 @@
                     });
                 }
 
-                const snapshot = await db.collection(coleccion).get();
+                const snapshot = await obtenerColeccionSegura(db.collection(coleccion));
                 registrosGlobales = [];
 
                 let fechaHoy = new Date();
@@ -2146,8 +2184,18 @@
 
             let fechaHoy = new Date();
             let diaActualNum = fechaHoy.getDate();
+            const TAMANO_LOTE_RENDER = 45;
+            let indiceRenderActual = 0;
 
-            lista.forEach(item => {
+            function renderizarLoteTarjetas() {
+                const btnVerMasExistente = document.getElementById('btn-cargar-mas-tarjetas');
+                if (btnVerMasExistente) btnVerMasExistente.remove();
+
+                const fragmento = document.createDocumentFragment();
+                const limite = Math.min(indiceRenderActual + TAMANO_LOTE_RENDER, lista.length);
+
+                for (let idxLista = indiceRenderActual; idxLista < limite; idxLista++) {
+                    const item = lista[idxLista];
                 try {
                     let nombre = (limpiarTextoSeguro(item.titular || item.nombre || item.nombreCompleto || item.cliente) || "Sin Nombre").toUpperCase();
                     let cedula = limpiarTextoSeguro(item.cedula || item.cedula_cliente || item.cedula_prospecto || item.idDoc) || "---";
@@ -2322,11 +2370,28 @@
                             <button class="btn btn-delete" onclick="eliminarClienteCRM('${item.idDoc}', '${item.coleccionOrigen}', this)">🗑️</button>
                         </div>
                     `;
-                    contenedor.appendChild(card);
+                    fragmento.appendChild(card);
                 } catch (cardErr) {
                     console.error("Error dibujando tarjeta:", cardErr, item);
                 }
-            });
+            }
+
+                contenedor.appendChild(fragmento);
+                indiceRenderActual = limite;
+
+                if (indiceRenderActual < lista.length) {
+                    const restantes = lista.length - indiceRenderActual;
+                    const btnMas = document.createElement('button');
+                    btnMas.id = 'btn-cargar-mas-tarjetas';
+                    btnMas.type = 'button';
+                    btnMas.style.cssText = 'width:100%; padding:12px; margin:8px 0 18px 0; background:#003380; color:#fff; border:none; border-radius:10px; font-weight:800; font-size:13px; cursor:pointer; box-shadow:0 3px 8px rgba(0,51,128,0.2);';
+                    btnMas.innerText = `⬇️ Mostrar más registros (${restantes} restantes)`;
+                    btnMas.onclick = renderizarLoteTarjetas;
+                    contenedor.appendChild(btnMas);
+                }
+            }
+
+            renderizarLoteTarjetas();
         }
 
         async function subirFirmaDesdeMovil(event) {
@@ -4234,4 +4299,12 @@
                     body: JSON.stringify(payload)
                 });
                 alert("🚀 Base enviada al canal de Slack correctamente.");
-            } 
+            } catch (err) {
+                alert("❌ Error enviando a Slack: " + err.message);
+            }
+        }
+
+        cargarDatosMovil();
+    </script>
+</body>
+</html>
