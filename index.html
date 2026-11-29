@@ -916,7 +916,7 @@
                 <div class="cmd-item">
                     <strong>🎙️ Reportar Pagos por Voz (Reporte Oficial):</strong>
                     "Reporta pago para membresía clásica 18022 black"<br>
-                    "Registra pago membresía VIP 56573 black"
+                    "Reporta pago para membresía 12265 con premiación"
                 </div>
                 <div class="cmd-item">
                     <strong>🖤 Campaña Black Days & Inconvenientes:</strong>
@@ -3461,22 +3461,31 @@
             let banner = document.getElementById('voice-banner');
             let bannerText = document.getElementById('voice-banner-text');
 
-            // -1. REPORTAR PAGO POR VOZ DIRECTO AL REPORTE OFICIAL (EJ: "Reporta pago para membresía clásica 18022 black")
+            // -1. REPORTAR PAGO POR VOZ DIRECTO AL REPORTE OFICIAL (Black Week o Con Premiación PASS)
             if (/(?:reporta|reportar|registra|registrar|agrega|agregar|anota|anotar)\s+(?:un\s+)?(?:pago|venta|afiliacion|membresia)/i.test(cmd)) {
-                const esBW = /\bblack\b/.test(cmd);
+                const esPremiacion = /\b(?:premiacion|pass)\b/.test(cmd);
+                const esBW = !esPremiacion && /\bblack\b/.test(cmd);
 
                 let planDetectado = 'clasica';
-                if (cmd.includes('diamante')) planDetectado = 'diamante';
-                else if (cmd.includes('vip')) planDetectado = 'vip';
-                else if (cmd.includes('premium')) planDetectado = 'premium';
-                else if (cmd.includes('bipersonal') || cmd.includes('edicion especial')) planDetectado = 'bipersonal';
-                else if (cmd.includes('clasica')) planDetectado = 'clasica';
+                if (esPremiacion) {
+                    planDetectado = 'clasica';
+                } else if (cmd.includes('diamante')) {
+                    planDetectado = 'diamante';
+                } else if (cmd.includes('vip')) {
+                    planDetectado = 'vip';
+                } else if (cmd.includes('premium')) {
+                    planDetectado = 'premium';
+                } else if (cmd.includes('bipersonal') || cmd.includes('edicion especial')) {
+                    planDetectado = 'bipersonal';
+                } else if (cmd.includes('clasica')) {
+                    planDetectado = 'clasica';
+                }
 
                 const soloNumerosMatches = cmd.match(/\d[\d\s\-]{1,12}\d|\b\d{3,10}\b/g);
                 const numeroMembresia = soloNumerosMatches ? soloNumerosMatches[0].replace(/\D/g, '') : '';
 
                 if (!numeroMembresia) {
-                    hablarJarvis("No alcancé a captar el número de membresía. Dime por ejemplo: reporta pago membresía clásica 18022 black.", false);
+                    hablarJarvis("No alcancé a captar el número de membresía. Dime por ejemplo: reporta pago membresía 12265 con premiación, o clásica 18022 black.", false);
                     return;
                 }
 
@@ -3496,14 +3505,31 @@
                 const cfgBW = TARIFAS_BLACK_WEEK_REPORTE[planDetectado] || TARIFAS_BLACK_WEEK_REPORTE.clasica;
                 const hoyIso = new Date().toISOString().split('T')[0];
 
+                let suscripcionVal = 120000;
+                let adicionalVal = 0;
+                let saldoVal = 0;
+                let premiacionVal = 0;
+
+                if (esPremiacion) {
+                    suscripcionVal = 120000;
+                    adicionalVal = 0;
+                    saldoVal = 0;
+                    premiacionVal = 300000;
+                } else if (esBW) {
+                    suscripcionVal = cfgBW.inicial * 1000;
+                    adicionalVal = cfgBW.adicional * 1000;
+                    saldoVal = 0;
+                    premiacionVal = 0;
+                }
+
                 const nuevoItemVoz = {
                     fecha: hoyIso,
                     membresia: numeroMembresia,
                     referencia: planDetectado,
-                    suscripcion: esBW ? (cfgBW.inicial * 1000) : 120000,
-                    adicional: esBW ? (cfgBW.adicional * 1000) : 0,
-                    saldo: 0,
-                    premiacion: 0,
+                    suscripcion: suscripcionVal,
+                    adicional: adicionalVal,
+                    saldo: saldoVal,
+                    premiacion: premiacionVal,
                     es_black_week: esBW
                 };
                 if (titularEncontrado) nuevoItemVoz.titular = titularEncontrado;
@@ -3522,12 +3548,12 @@
                         items: itemsPrevios
                     }, { merge: true });
 
-                    const valorTotalTxt = (nuevoItemVoz.suscripcion + nuevoItemVoz.adicional).toLocaleString('es-CO');
-                    const etiquetaBW = esBW ? "Black Week" : "normal";
+                    const valorTotalTxt = (suscripcionVal + adicionalVal + premiacionVal).toLocaleString('es-CO');
+                    const etiquetaTipo = esPremiacion ? "con premiación PASS (Clásica)" : (esBW ? `Black Week (${planDetectado})` : planDetectado);
                     const extraTitular = titularEncontrado ? ` de ${titularEncontrado}` : "";
 
                     cambiarVista('reporte', true);
-                    hablarJarvis(`Listo Andru, reportado pago ${etiquetaBW} para membresía ${planDetectado} ${numeroMembresia}${extraTitular} por ${valorTotalTxt} pesos.`, true);
+                    hablarJarvis(`Listo Andru, reportado pago ${etiquetaTipo} para membresía ${numeroMembresia}${extraTitular} por ${valorTotalTxt} pesos.`, true);
                 } catch (err) {
                     hablarJarvis("Hubo un error guardando el pago en Firebase.", false);
                 }
@@ -4199,17 +4225,25 @@
                         ? `<div style="margin-top:4px; background:#003380; color:#fbbf24; padding:3px 7px; border-radius:6px; font-size:10.5px; font-weight:800;">🏆 NÓMINA QUINCENA: $ ${(totalesQuincena[d.quincena_id] || totalSemana).toLocaleString('es-CO')}</div>`
                         : '';
 
+                    const btnQuincenaTxt = d.es_cierre_quincena ? '🔓 Quitar Quincena' : '🏆 Marcar Quincena';
+                    const btnQuincenaBg = d.es_cierre_quincena ? '#fee2e2' : '#e0e7ff';
+                    const btnQuincenaColor = d.es_cierre_quincena ? '#b91c1c' : '#1e40af';
+
                     const div = document.createElement('div');
                     div.className = 'hist-item';
                     div.innerHTML = `
                         <div style="flex:1;">
-                            <strong style="color:var(--text-accent);">${limpiarTextoSeguro(d.etiqueta)}</strong><br>
+                            <div style="display:flex; align-items:center; gap:5px;">
+                                <strong style="color:var(--text-accent);">${limpiarTextoSeguro(d.etiqueta)}</strong>
+                                <button onclick="editarEtiquetaHistorico('${d.id}', '${escaparComillasJS(d.etiqueta)}')" title="Editar nombre de semana" style="background:none; border:none; cursor:pointer; font-size:12px;">✏️</button>
+                            </div>
                             <span>📅 ${fechaStr} • ${d.cantidad_items || 0} ítems</span><br>
                             <span style="color:#059669; font-weight:800;">Comisión: $ ${totalSemana.toLocaleString('es-CO')}</span>
                             ${notasHtml}
                             ${badgeQuincena}
                         </div>
                         <div style="display:flex; flex-direction:column; gap:4px;">
+                            <button onclick="alternarCierreQuincenaHistorico('${d.id}', ${Boolean(d.es_cierre_quincena)}, '${escaparComillasJS(d.quincena_id || '')}')" style="background:${btnQuincenaBg}; color:${btnQuincenaColor}; border:1px solid rgba(0,0,0,0.1); padding:4px 7px; border-radius:6px; font-size:9.5px; font-weight:800; cursor:pointer; white-space:nowrap;">${btnQuincenaTxt}</button>
                             <button onclick="sumarComisionExternaHistorico('${d.id}', '${escaparComillasJS(d.etiqueta)}')" style="background:#f59e0b; color:#0f172a; border:none; padding:5px 7px; border-radius:6px; font-size:10px; font-weight:800; cursor:pointer; white-space:nowrap;">➕ Com. Extra</button>
                             <button onclick="exportarCierreHistoricoCSV('${d.id}')" style="background:#003380; color:#fff; border:none; padding:5px 7px; border-radius:6px; font-size:10px; font-weight:bold; cursor:pointer;">📥 CSV</button>
                         </div>
@@ -4218,6 +4252,46 @@
                 });
             } catch (err) {
                 cont.innerHTML = `<div class="loading" style="color:#dc2626;">❌ Error: ${err.message}</div>`;
+            }
+        }
+
+        async function editarEtiquetaHistorico(docId, etiquetaActual) {
+            const nueva = prompt("✏️ Nuevo nombre para este cierre semanal:", etiquetaActual);
+            if (!nueva || !nueva.trim()) return;
+            try {
+                await db.collection('reportes_historico').doc(docId).update({
+                    etiqueta: nueva.trim()
+                });
+                abrirModalHistoricoSemanas();
+            } catch (err) {
+                alert("❌ Error al renombrar: " + err.message);
+            }
+        }
+
+        async function alternarCierreQuincenaHistorico(docId, estabaCerrada, quincenaIdActual) {
+            try {
+                const nuevoEstado = !estabaCerrada;
+                const qId = quincenaIdActual || `Q_${Date.now()}`;
+
+                await db.collection('reportes_historico').doc(docId).update({
+                    es_cierre_quincena: nuevoEstado,
+                    quincena_id: qId
+                });
+
+                if (!nuevoEstado) {
+                    // Si se desmarca el cierre de quincena por error, volvemos a dejar esa quincena abierta para que la próxima semana se sume a ella
+                    localStorage.setItem('andru_quincena_abierta_id', qId);
+                    alert("🔓 Se quitó el cierre de quincena. Esta semana quedó abierta para sumarse cuando cierres la próxima.");
+                } else {
+                    if (localStorage.getItem('andru_quincena_abierta_id') === qId) {
+                        localStorage.removeItem('andru_quincena_abierta_id');
+                    }
+                    alert("🏆 Marcada como cierre de quincena.");
+                }
+
+                abrirModalHistoricoSemanas();
+            } catch (err) {
+                alert("❌ Error al actualizar el estado de quincena: " + err.message);
             }
         }
 
