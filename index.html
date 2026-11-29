@@ -763,19 +763,29 @@
                     <input type="date" id="rep-fecha" class="form-input">
                 </div>
             </div>
+            <div style="background:linear-gradient(135deg,#0f172a,#1e293b); border:1.5px solid #f59e0b; border-radius:9px; padding:9px 11px; display:flex; flex-direction:column; gap:6px;">
+                <label style="display:flex; align-items:center; justify-content:space-between; cursor:pointer; color:#fde047; font-size:12px; font-weight:900;">
+                    <span>🖤 ¿Es pago de Black Week? (-20% OFF Contado)</span>
+                    <input type="checkbox" id="rep-es-blackweek" style="width:18px; height:18px; accent-color:#f59e0b; cursor:pointer;" onchange="aplicarCalculoBlackWeekReporte()">
+                </label>
+                <div id="rep-blackweek-info" style="display:none; font-size:10.5px; color:#e2e8f0; line-height:1.35;">
+                    ⚡ Modo rápido activo: elige el plan y se llenan solos la <strong>Suscripción</strong>, el <strong>Aporte Adicional</strong> (resto al 20% OFF) y <strong>Saldo $0</strong>.
+                </div>
+            </div>
+
             <div class="form-row-2">
                 <div class="form-group">
                     <label>Referencia / Plan</label>
-                    <select id="rep-referencia" class="form-input">
-                        <option value="clasica">Clásica (33%)</option>
-                        <option value="bipersonal">Bipersonal (18.5%)</option>
-                        <option value="premium">Premium (31%)</option>
-                        <option value="vip">VIP Gold (29.8%)</option>
-                        <option value="diamante">Diamante Plus (26.4%)</option>
+                    <select id="rep-referencia" class="form-input" onchange="aplicarCalculoBlackWeekReporte()">
+                        <option value="clasica">Clásica Familiar/Esp. ($420k ➔ $336k)</option>
+                        <option value="bipersonal">Bipersonal ($270k ➔ $216k)</option>
+                        <option value="premium">Premium ($520k ➔ $416k)</option>
+                        <option value="vip">VIP Gold ($620k ➔ $496k)</option>
+                        <option value="diamante">Diamante Plus ($1.070k ➔ $856k)</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Suscripción (Base ej: 120)</label>
+                    <label>Suscripción (Cuota Inicial)</label>
                     <input type="number" id="rep-suscripcion" class="form-input" placeholder="Ej: 120">
                 </div>
             </div>
@@ -903,6 +913,11 @@
                 <span style="cursor:pointer; font-size:18px;" onclick="cerrarModalComandos()">✕</span>
             </div>
             <div class="cmd-list">
+                <div class="cmd-item">
+                    <strong>🎙️ Reportar Pagos por Voz (Reporte Oficial):</strong>
+                    "Reporta pago para membresía clásica 18022 black"<br>
+                    "Registra pago membresía VIP 56573 black"
+                </div>
                 <div class="cmd-item">
                     <strong>🖤 Campaña Black Days & Inconvenientes:</strong>
                     "Activa modo Black Days" / "Clientes para Black Days"<br>
@@ -1893,6 +1908,39 @@
             }
         }
 
+        function calcularComisionItemReporte(item) {
+            const sus = parsearNumeroMoneda(item.suscripcion);
+            const adic = parsearNumeroMoneda(item.adicional);
+            const prem = parsearNumeroMoneda(item.premiacion);
+            const ref = normalizarTexto(item.referencia);
+            const tot = sus + adic + prem;
+
+            if (item.es_black_week) {
+                // Tabla oficial Black Week 2026 Nivel Profesional:
+                // Edición Especial (bipersonal): 21% | Clásica Familiar: 23% | Premium: 23% | VIP Gold: 23% | Diamante: 21%
+                const pctBW = (ref === "bipersonal" || ref === "diamante") ? 0.21 : 0.23;
+                const utilidadBW = tot * pctBW;
+                // En el soporte de 13 columnas reflejamos el 10% prestacional sobre suscripción (6% + 2% + 2%) y el restante en % Servicios para que la suma exacta dé la Utilidad Black Week 2026
+                const cSoc = sus * 0.06;
+                const cMov = sus * 0.02;
+                const cAlim = sus * 0.02;
+                const cServ = Math.max(0, utilidadBW - (cSoc + cMov + cAlim));
+                const cAdicPrem = 0;
+                const ganFila = cServ + cSoc + cMov + cAlim + cAdicPrem;
+                return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila };
+            }
+
+            // Cálculo estándar intacto para todos los cobros normales
+            const pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
+            const cServ = sus * pct;
+            const cSoc = sus * 0.06;
+            const cMov = sus * 0.02;
+            const cAlim = sus * 0.02;
+            const cAdicPrem = (adic * 0.15) + (prem * 0.15) + (prem > 0 ? 96600 : 0);
+            const ganFila = cServ + cSoc + cMov + cAlim + cAdicPrem;
+            return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila };
+        }
+
         function actualizarTotalesReportePDF() {
             if (vistaActual !== 'reporte') return;
             let seleccionados = listaFiltradaActual.filter(r => r._incluirEnPdf !== false);
@@ -1900,20 +1948,9 @@
             let comisionTotalNeta = 0;
 
             seleccionados.forEach(item => {
-                let susc = parsearNumeroMoneda(item.suscripcion);
-                let adic = parsearNumeroMoneda(item.adicional);
-                let prem = parsearNumeroMoneda(item.premiacion);
-                let ref = normalizarTexto(item.referencia);
-
-                sumaTotal += (susc + adic + prem);
-
-                let pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
-                let cServ = susc * pct;
-                let cSoc = susc * 0.06;
-                let cMov = susc * 0.02;
-                let cAlim = susc * 0.02;
-                let cAdicPrem = (adic * 0.15) + (prem * 0.15) + (prem > 0 ? 96600 : 0);
-                comisionTotalNeta += (cServ + cSoc + cMov + cAlim + cAdicPrem);
+                const calc = calcularComisionItemReporte(item);
+                sumaTotal += calc.tot;
+                comisionTotalNeta += calc.ganFila;
             });
 
             document.getElementById('lbl-total-reporte').innerText = `Total Reporte: $ ${Math.round(sumaTotal).toLocaleString('es-CO')} (${seleccionados.length} ítems)`;
@@ -2211,7 +2248,7 @@
                                 <input type="checkbox" ${incluido ? 'checked' : ''} style="width:17px; height:17px; accent-color:#059669; cursor:pointer;" onchange="alternarInclusionPDF(${idx}, this.checked)" title="Incluir en el reporte">
                                 <span class="card-title">🪪 Membresía: ${membresia} ${titular ? `(${titular.toUpperCase()})` : ''}</span>
                             </div>
-                            <span class="badge badge-purple">${referencia} ${valPrem > 0 ? '• PASS' : ''}</span>
+                            <span class="badge ${item.es_black_week ? 'badge-yellow' : 'badge-purple'}">${item.es_black_week ? '🖤 BW • ' : ''}${referencia} ${valPrem > 0 ? '• PASS' : ''}</span>
                         </div>
                         <div class="card-body">
                             <div>🗓️ Fecha: <strong>${fecha}</strong> | 💰 Total Fila: <strong style="color:#059669;">$ ${Math.round(subtotalItem).toLocaleString('es-CO')}</strong></div>
@@ -2567,28 +2604,17 @@
             const fmt = v => (!v || v === 0) ? "-" : "$" + Math.round(v).toLocaleString('es-CO');
 
             const filasCuerpo = incluidos.map(item => {
-                let sus = parsearNumeroMoneda(item.suscripcion);
-                let adic = parsearNumeroMoneda(item.adicional);
-                let prem = parsearNumeroMoneda(item.premiacion);
                 let sal = parsearNumeroMoneda(item.saldo);
-                let ref = normalizarTexto(item.referencia);
-
-                let pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
-                let cServ = sus * pct;
-                let cSoc = sus * 0.06;
-                let cMov = sus * 0.02;
-                let cAlim = sus * 0.02;
-                let cAdicPrem = (adic * 0.15) + (prem * 0.15) + (prem > 0 ? 96600 : 0);
-                let tot = sus + adic + prem;
-                let ganFila = cServ + cSoc + cMov + cAlim + cAdicPrem;
+                const { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila } = calcularComisionItemReporte(item);
 
                 tS += sus; tA += adic; tP += prem; tSal += sal; tTotR += tot;
                 tServ += cServ; tSoc += cSoc; tMov += cMov; tAlim += cAlim; tAdPr += cAdicPrem; tGanar += ganFila;
 
-                let txtSus = prem > 0 ? `${fmt(sus)} PASS` : fmt(sus);
+                let txtSus = prem > 0 ? `${fmt(sus)} PASS` : (item.es_black_week ? `${fmt(sus)} BLACK` : fmt(sus));
 
                 return {
                     esPass: prem > 0,
+                    esBlackWeek: Boolean(item.es_black_week),
                     celdas: [
                         limpiarTextoSeguro(item.fecha),
                         limpiarTextoSeguro(item.membresia),
@@ -2670,6 +2696,9 @@
                             const filaInfo = filasCuerpo[data.row.index];
                             if (filaInfo && filaInfo.esPass && ![0, 1, 5].includes(data.column.index)) {
                                 data.cell.styles.fillColor = [209, 250, 229];
+                                data.cell.styles.fontStyle = "bold";
+                            } else if (filaInfo && filaInfo.esBlackWeek && ![0, 1, 5].includes(data.column.index)) {
+                                data.cell.styles.fillColor = [254, 243, 199];
                                 data.cell.styles.fontStyle = "bold";
                             }
                             if (data.column.index === 6 || data.column.index === 12) {
@@ -2791,9 +2820,43 @@
             doc.save(nombreArchivo);
         }
 
+        const TARIFAS_BLACK_WEEK_REPORTE = {
+            clasica:    { totalDesc: 336, inicial: 120, adicional: 216, pct2026: "23%", utilidad: 77280,  label: "Clásica Familiar ($336.000)" },
+            bipersonal: { totalDesc: 216, inicial: 90,  adicional: 126, pct2026: "21%", utilidad: 45360,  label: "Edición Especial / Bipersonal ($216.000)" },
+            premium:    { totalDesc: 416, inicial: 150, adicional: 266, pct2026: "23%", utilidad: 95680,  label: "Premium ($416.000)" },
+            vip:        { totalDesc: 496, inicial: 180, adicional: 316, pct2026: "23%", utilidad: 114080, label: "VIP Gold ($496.000)" },
+            diamante:   { totalDesc: 856, inicial: 300, adicional: 556, pct2026: "21%", utilidad: 179760, label: "Diamante Edición Limitada ($856.000)" }
+        };
+
+        function aplicarCalculoBlackWeekReporte() {
+            const chk = document.getElementById('rep-es-blackweek');
+            const info = document.getElementById('rep-blackweek-info');
+            if (!chk) return;
+
+            if (!chk.checked) {
+                if (info) info.style.display = 'none';
+                return;
+            }
+
+            const planKey = document.getElementById('rep-referencia').value || 'clasica';
+            const cfg = TARIFAS_BLACK_WEEK_REPORTE[planKey] || TARIFAS_BLACK_WEEK_REPORTE.clasica;
+
+            document.getElementById('rep-suscripcion').value = cfg.inicial;
+            document.getElementById('rep-adicional').value = cfg.adicional;
+            document.getElementById('rep-saldo').value = 0;
+            document.getElementById('rep-premiacion').value = 0;
+
+            if (info) {
+                info.style.display = 'block';
+                info.innerHTML = `⚡ <strong>${cfg.label}</strong> (Contado): Inicial <strong>$${cfg.inicial}.000</strong> + Adic. <strong>$${cfg.adicional}.000</strong> = <strong>$${cfg.totalDesc}.000</strong> (Saldo $0) • 💰 Utilidad 2026 (${cfg.pct2026}): <strong style="color:#4ade80;">$${cfg.utilidad.toLocaleString('es-CO')}</strong>.`;
+            }
+        }
+
         function abrirModalItemReporte(idxArray) {
             itemReporteEditandoIdx = idxArray;
             let titulo = document.getElementById('modal-item-rep-titulo');
+            const chkBW = document.getElementById('rep-es-blackweek');
+            const infoBW = document.getElementById('rep-blackweek-info');
 
             if (idxArray >= 0 && itemsReporteCrudos[idxArray]) {
                 let it = itemsReporteCrudos[idxArray];
@@ -2812,6 +2875,8 @@
                 document.getElementById('rep-saldo').value = sal >= 1000 && sal % 1000 === 0 ? sal / 1000 : sal;
                 document.getElementById('rep-premiacion').value = p >= 1000 && p % 1000 === 0 ? p / 1000 : p;
                 document.getElementById('rep-titular').value = limpiarTextoSeguro(it.titular || it.nombre);
+                if (chkBW) chkBW.checked = Boolean(it.es_black_week);
+                if (infoBW) infoBW.style.display = it.es_black_week ? 'block' : 'none';
             } else {
                 titulo.innerText = "➕ Nuevo Ítem en Reporte Oficial";
                 document.getElementById('rep-membresia').value = "";
@@ -2822,6 +2887,8 @@
                 document.getElementById('rep-saldo').value = "";
                 document.getElementById('rep-premiacion').value = "";
                 document.getElementById('rep-titular').value = "";
+                if (chkBW) chkBW.checked = false;
+                if (infoBW) infoBW.style.display = 'none';
             }
 
             document.getElementById('modal-item-reporte').style.display = 'flex';
@@ -2848,6 +2915,7 @@
                 return;
             }
 
+            let esBlackWeek = Boolean(document.getElementById('rep-es-blackweek')?.checked);
             let nuevoObjeto = {
                 adicional: adicional,
                 fecha: fecha,
@@ -2855,7 +2923,8 @@
                 premiacion: premiacion,
                 referencia: referencia,
                 saldo: saldo,
-                suscripcion: suscripcion
+                suscripcion: suscripcion,
+                es_black_week: esBlackWeek
             };
             if (titular) nuevoObjeto.titular = titular;
 
@@ -3392,6 +3461,79 @@
             let banner = document.getElementById('voice-banner');
             let bannerText = document.getElementById('voice-banner-text');
 
+            // -1. REPORTAR PAGO POR VOZ DIRECTO AL REPORTE OFICIAL (EJ: "Reporta pago para membresía clásica 18022 black")
+            if (/(?:reporta|reportar|registra|registrar|agrega|agregar|anota|anotar)\s+(?:un\s+)?(?:pago|venta|afiliacion|membresia)/i.test(cmd)) {
+                const esBW = /\bblack\b/.test(cmd);
+
+                let planDetectado = 'clasica';
+                if (cmd.includes('diamante')) planDetectado = 'diamante';
+                else if (cmd.includes('vip')) planDetectado = 'vip';
+                else if (cmd.includes('premium')) planDetectado = 'premium';
+                else if (cmd.includes('bipersonal') || cmd.includes('edicion especial')) planDetectado = 'bipersonal';
+                else if (cmd.includes('clasica')) planDetectado = 'clasica';
+
+                const soloNumerosMatches = cmd.match(/\d[\d\s\-]{1,12}\d|\b\d{3,10}\b/g);
+                const numeroMembresia = soloNumerosMatches ? soloNumerosMatches[0].replace(/\D/g, '') : '';
+
+                if (!numeroMembresia) {
+                    hablarJarvis("No alcancé a captar el número de membresía. Dime por ejemplo: reporta pago membresía clásica 18022 black.", false);
+                    return;
+                }
+
+                let titularEncontrado = "";
+                try {
+                    const snapAfil = await obtenerColeccionSegura(db.collection('afiliados'));
+                    snapAfil.forEach(docA => {
+                        if (titularEncontrado) return;
+                        const da = docA.data();
+                        const memBD = limpiarTextoSeguro(da.membresia || da.contrato || da.numero_membresia).replace(/\D/g, '');
+                        if (memBD && memBD === numeroMembresia) {
+                            titularEncontrado = limpiarTextoSeguro(da.titular || da.nombre || da.cliente);
+                        }
+                    });
+                } catch (e) {}
+
+                const cfgBW = TARIFAS_BLACK_WEEK_REPORTE[planDetectado] || TARIFAS_BLACK_WEEK_REPORTE.clasica;
+                const hoyIso = new Date().toISOString().split('T')[0];
+
+                const nuevoItemVoz = {
+                    fecha: hoyIso,
+                    membresia: numeroMembresia,
+                    referencia: planDetectado,
+                    suscripcion: esBW ? (cfgBW.inicial * 1000) : 120000,
+                    adicional: esBW ? (cfgBW.adicional * 1000) : 0,
+                    saldo: 0,
+                    premiacion: 0,
+                    es_black_week: esBW
+                };
+                if (titularEncontrado) nuevoItemVoz.titular = titularEncontrado;
+
+                try {
+                    const docRef = db.collection('reportes_acumulados').doc('semana_actual');
+                    const snapActual = await obtenerDocSeguro(docRef);
+                    const itemsPrevios = (snapActual.exists && Array.isArray(snapActual.data().items))
+                        ? snapActual.data().items.filter(it => it != null)
+                        : [];
+
+                    itemsPrevios.push(nuevoItemVoz);
+
+                    await docRef.set({
+                        actualizado: new Date().toISOString(),
+                        items: itemsPrevios
+                    }, { merge: true });
+
+                    const valorTotalTxt = (nuevoItemVoz.suscripcion + nuevoItemVoz.adicional).toLocaleString('es-CO');
+                    const etiquetaBW = esBW ? "Black Week" : "normal";
+                    const extraTitular = titularEncontrado ? ` de ${titularEncontrado}` : "";
+
+                    cambiarVista('reporte', true);
+                    hablarJarvis(`Listo Andru, reportado pago ${etiquetaBW} para membresía ${planDetectado} ${numeroMembresia}${extraTitular} por ${valorTotalTxt} pesos.`, true);
+                } catch (err) {
+                    hablarJarvis("Hubo un error guardando el pago en Firebase.", false);
+                }
+                return;
+            }
+
             // 0. COMANDO BLACK DAYS (-20%)
             if (cmd.includes("black day") || cmd.includes("black days") || cmd.includes("viernes negro") || cmd.includes("descuento del 20")) {
                 if (cmd.includes("desactiva") || cmd.includes("apaga") || cmd.includes("salir")) {
@@ -3454,12 +3596,7 @@
                     let comNet = 0;
                     if (snapRep.exists && Array.isArray(snapRep.data().items)) {
                         snapRep.data().items.forEach(it => {
-                            let s = parsearNumeroMoneda(it.suscripcion);
-                            let a = parsearNumeroMoneda(it.adicional);
-                            let p = parsearNumeroMoneda(it.premiacion);
-                            let ref = normalizarTexto(it.referencia);
-                            let pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
-                            comNet += (s * pct) + (s * 0.10) + (a * 0.15) + (p * 0.15) + (p > 0 ? 96600 : 0);
+                            comNet += calcularComisionItemReporte(it).ganFila;
                         });
                     }
                     const meta = parseFloat(localStorage.getItem('andru_meta_semanal')) || 1000000;
@@ -3482,12 +3619,7 @@
                     if (snapRep.exists && Array.isArray(snapRep.data().items)) {
                         cant = snapRep.data().items.length;
                         snapRep.data().items.forEach(it => {
-                            let s = parsearNumeroMoneda(it.suscripcion);
-                            let a = parsearNumeroMoneda(it.adicional);
-                            let p = parsearNumeroMoneda(it.premiacion);
-                            let ref = normalizarTexto(it.referencia);
-                            let pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
-                            comNet += (s * pct) + (s * 0.10) + (a * 0.15) + (p * 0.15) + (p > 0 ? 96600 : 0);
+                            comNet += calcularComisionItemReporte(it).ganFila;
                         });
                     }
                     const meta = parseFloat(localStorage.getItem('andru_meta_semanal')) || 1000000;
@@ -3952,13 +4084,9 @@
                 let totalBruto = 0;
                 let comisionNeta = 0;
                 itemsReporteCrudos.forEach(item => {
-                    let s = parsearNumeroMoneda(item.suscripcion);
-                    let a = parsearNumeroMoneda(item.adicional);
-                    let p = parsearNumeroMoneda(item.premiacion);
-                    let ref = normalizarTexto(item.referencia);
-                    totalBruto += (s + a + p);
-                    let pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
-                    comisionNeta += (s * pct) + (s * 0.10) + (a * 0.15) + (p * 0.15) + (p > 0 ? 96600 : 0);
+                    const calc = calcularComisionItemReporte(item);
+                    totalBruto += calc.tot;
+                    comisionNeta += calc.ganFila;
                 });
 
                 const idQuincenaActiva = localStorage.getItem('andru_quincena_abierta_id') || `Q_${Date.now()}`;
