@@ -1932,6 +1932,27 @@
             }
         }
 
+        function esItemBlackWeek(item) {
+            if (!item) return false;
+            const prem = parsearNumeroMoneda(item.premiacion);
+            if (prem > 0) return false; // La estrategia Black Week 2026 no aplica para PASS
+            if (item.es_black_week === true) return true;
+
+            // Auto-detección por valor exacto de tarifa Black Week (-20%) si ya estaba subido sin bandera
+            const sus = parsearNumeroMoneda(item.suscripcion);
+            const adic = parsearNumeroMoneda(item.adicional);
+            const tot = Math.round(sus + adic);
+            const ref = normalizarTexto(item.referencia);
+
+            if (tot === 216000 && (ref === "bipersonal" || ref === "edicion especial" || !ref)) return true;
+            if (tot === 336000 && (ref === "clasica" || !ref)) return true;
+            if (tot === 416000 && (ref === "premium" || !ref)) return true;
+            if (tot === 496000 && (ref === "vip" || ref === "vip gold" || !ref)) return true;
+            if (tot === 856000 && (ref === "diamante" || !ref)) return true;
+
+            return false;
+        }
+
         function calcularComisionItemReporte(item) {
             const sus = parsearNumeroMoneda(item.suscripcion);
             const adic = parsearNumeroMoneda(item.adicional);
@@ -1939,22 +1960,25 @@
             const ref = normalizarTexto(item.referencia);
             const tot = sus + adic + prem;
 
-            if (item.es_black_week) {
+            if (esItemBlackWeek(item)) {
                 // Tabla oficial Black Week 2026 Nivel Profesional:
-                // Edición Especial (bipersonal): 21% | Clásica Familiar: 23% | Premium: 23% | VIP Gold: 23% | Diamante: 21%
-                const pctBW = (ref === "bipersonal" || ref === "diamante") ? 0.21 : 0.23;
-                const utilidadBW = tot * pctBW;
-                // En el soporte de 13 columnas reflejamos el 10% prestacional sobre suscripción (6% + 2% + 2%) y el restante en % Servicios para que la suma exacta dé la Utilidad Black Week 2026
+                // Edición Especial / Bipersonal: 21% ($45.360) | Clásica Familiar: 23% ($77.280)
+                // Premium: 23% ($95.680) | VIP Gold: 23% ($114.080) | Diamante: 21% ($179.760)
+                const esPct21 = (ref === "bipersonal" || ref === "edicion especial" || ref === "diamante" || Math.round(tot) === 216000 || Math.round(tot) === 856000);
+                const pctBW = esPct21 ? 0.21 : 0.23;
+                const utilidadBW = Math.round(tot * pctBW);
+
+                // Desglose prestacional sobre suscripción (6% + 2% + 2%) y el saldo en % Servicios para que sume la utilidad exacta
                 const cSoc = sus * 0.06;
                 const cMov = sus * 0.02;
                 const cAlim = sus * 0.02;
                 const cServ = Math.max(0, utilidadBW - (cSoc + cMov + cAlim));
                 const cAdicPrem = 0;
-                const ganFila = cServ + cSoc + cMov + cAlim + cAdicPrem;
-                return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila };
+                const ganFila = utilidadBW;
+                return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila, esBW: true };
             }
 
-            // Cálculo estándar intacto para todos los cobros normales
+            // Cálculo estándar intacto para todos los cobros normales y premiaciones PASS
             const pct = ref === "bipersonal" ? 0.185 : ref === "premium" ? 0.31 : ref === "vip" ? 0.298 : ref === "diamante" ? 0.264 : 0.33;
             const cServ = sus * pct;
             const cSoc = sus * 0.06;
@@ -1962,7 +1986,7 @@
             const cAlim = sus * 0.02;
             const cAdicPrem = (adic * 0.15) + (prem * 0.15) + (prem > 0 ? 96600 : 0);
             const ganFila = cServ + cSoc + cMov + cAlim + cAdicPrem;
-            return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila };
+            return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila, esBW: false };
         }
 
         function actualizarTotalesReportePDF() {
@@ -2272,7 +2296,7 @@
                                 <input type="checkbox" ${incluido ? 'checked' : ''} style="width:17px; height:17px; accent-color:#059669; cursor:pointer;" onchange="alternarInclusionPDF(${idx}, this.checked)" title="Incluir en el reporte">
                                 <span class="card-title">🪪 Membresía: ${membresia} ${titular ? `(${titular.toUpperCase()})` : ''}</span>
                             </div>
-                            <span class="badge ${item.es_black_week ? 'badge-yellow' : 'badge-purple'}">${item.es_black_week ? '🖤 BW • ' : ''}${referencia} ${valPrem > 0 ? '• PASS' : ''}</span>
+                            <span class="badge ${esItemBlackWeek(item) ? 'badge-yellow' : 'badge-purple'}">${esItemBlackWeek(item) ? '🖤 BW • ' : ''}${referencia} ${valPrem > 0 ? '• PASS' : ''}</span>
                         </div>
                         <div class="card-body">
                             <div>🗓️ Fecha: <strong>${fecha}</strong> | 💰 Total Fila: <strong style="color:#059669;">$ ${Math.round(subtotalItem).toLocaleString('es-CO')}</strong></div>
@@ -2629,16 +2653,16 @@
 
             const filasCuerpo = incluidos.map(item => {
                 let sal = parsearNumeroMoneda(item.saldo);
-                const { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila } = calcularComisionItemReporte(item);
+                const { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila, esBW } = calcularComisionItemReporte(item);
 
                 tS += sus; tA += adic; tP += prem; tSal += sal; tTotR += tot;
                 tServ += cServ; tSoc += cSoc; tMov += cMov; tAlim += cAlim; tAdPr += cAdicPrem; tGanar += ganFila;
 
-                let txtSus = prem > 0 ? `${fmt(sus)} PASS` : (item.es_black_week ? `${fmt(sus)} BLACK` : fmt(sus));
+                let txtSus = prem > 0 ? `${fmt(sus)} PASS` : (esBW ? `${fmt(sus)} BLACK` : fmt(sus));
 
                 return {
                     esPass: prem > 0,
-                    esBlackWeek: Boolean(item.es_black_week),
+                    esBlackWeek: esBW,
                     celdas: [
                         limpiarTextoSeguro(item.fecha),
                         limpiarTextoSeguro(item.membresia),
@@ -2722,7 +2746,8 @@
                                 data.cell.styles.fillColor = [209, 250, 229];
                                 data.cell.styles.fontStyle = "bold";
                             } else if (filaInfo && filaInfo.esBlackWeek && ![0, 1, 5].includes(data.column.index)) {
-                                data.cell.styles.fillColor = [254, 243, 199];
+                                data.cell.styles.fillColor = [226, 232, 240];
+                                data.cell.styles.textColor = [15, 23, 42];
                                 data.cell.styles.fontStyle = "bold";
                             }
                             if (data.column.index === 6 || data.column.index === 12) {
@@ -2899,8 +2924,9 @@
                 document.getElementById('rep-saldo').value = sal >= 1000 && sal % 1000 === 0 ? sal / 1000 : sal;
                 document.getElementById('rep-premiacion').value = p >= 1000 && p % 1000 === 0 ? p / 1000 : p;
                 document.getElementById('rep-titular').value = limpiarTextoSeguro(it.titular || it.nombre);
-                if (chkBW) chkBW.checked = Boolean(it.es_black_week);
-                if (infoBW) infoBW.style.display = it.es_black_week ? 'block' : 'none';
+                const esBWItem = esItemBlackWeek(it);
+                if (chkBW) chkBW.checked = esBWItem;
+                if (infoBW) infoBW.style.display = esBWItem ? 'block' : 'none';
             } else {
                 titulo.innerText = "➕ Nuevo Ítem en Reporte Oficial";
                 document.getElementById('rep-membresia').value = "";
