@@ -1961,21 +1961,34 @@
             const tot = sus + adic + prem;
 
             if (esItemBlackWeek(item)) {
+                // Cuotas iniciales fijas (nunca se alteran en campaña Black; el descuento se absorbe en Aporte Adicional):
+                // Clásica Especial / Familiar: $120.000 | Premium: $160.000 | VIP: $200.000 | Diamante: $300.000 | Bipersonal: $90.000
+                const totRedondeado = Math.round(tot);
+                let inicialFijaBW = sus;
+                if (ref === "clasica" || totRedondeado === 336000) inicialFijaBW = 120000;
+                else if (ref === "premium" || totRedondeado === 416000) inicialFijaBW = 160000;
+                else if (ref === "vip" || ref === "vip gold" || totRedondeado === 496000) inicialFijaBW = 200000;
+                else if (ref === "diamante" || totRedondeado === 856000) inicialFijaBW = 300000;
+                else if (ref === "bipersonal" || ref === "edicion especial" || totRedondeado === 216000) inicialFijaBW = 90000;
+
+                const susFinal = totRedondeado >= inicialFijaBW ? inicialFijaBW : sus;
+                const adicFinal = totRedondeado >= inicialFijaBW ? Math.max(0, totRedondeado - inicialFijaBW) : adic;
+
                 // Tabla oficial Black Week 2026 Nivel Profesional:
                 // Edición Especial / Bipersonal: 21% ($45.360) | Clásica Familiar: 23% ($77.280)
                 // Premium: 23% ($95.680) | VIP Gold: 23% ($114.080) | Diamante: 21% ($179.760)
-                const esPct21 = (ref === "bipersonal" || ref === "edicion especial" || ref === "diamante" || Math.round(tot) === 216000 || Math.round(tot) === 856000);
+                const esPct21 = (ref === "bipersonal" || ref === "edicion especial" || ref === "diamante" || totRedondeado === 216000 || totRedondeado === 856000);
                 const pctBW = esPct21 ? 0.21 : 0.23;
                 const utilidadBW = Math.round(tot * pctBW);
 
-                // Desglose prestacional sobre suscripción (6% + 2% + 2%) y el saldo en % Servicios para que sume la utilidad exacta
-                const cSoc = sus * 0.06;
-                const cMov = sus * 0.02;
-                const cAlim = sus * 0.02;
+                // Desglose prestacional sobre suscripción fija (6% + 2% + 2%) y el saldo en % Servicios para que sume la utilidad exacta
+                const cSoc = susFinal * 0.06;
+                const cMov = susFinal * 0.02;
+                const cAlim = susFinal * 0.02;
                 const cServ = Math.max(0, utilidadBW - (cSoc + cMov + cAlim));
                 const cAdicPrem = 0;
                 const ganFila = utilidadBW;
-                return { sus, adic, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila, esBW: true };
+                return { sus: susFinal, adic: adicFinal, prem, tot, cServ, cSoc, cMov, cAlim, cAdicPrem, ganFila, esBW: true };
             }
 
             // Cálculo estándar intacto para todos los cobros normales y premiaciones PASS
@@ -2279,11 +2292,12 @@
                     let referencia = (limpiarTextoSeguro(item.referencia) || "N/A").toUpperCase();
                     let titular = limpiarTextoSeguro(item.titular);
 
-                    let valSusc = parsearNumeroMoneda(item.suscripcion);
-                    let valAdic = parsearNumeroMoneda(item.adicional);
+                    const calcRepCard = calcularComisionItemReporte(item);
+                    let valSusc = calcRepCard.sus;
+                    let valAdic = calcRepCard.adic;
                     let valSaldo = parsearNumeroMoneda(item.saldo);
-                    let valPrem = parsearNumeroMoneda(item.premiacion);
-                    let subtotalItem = valSusc + valAdic + valPrem;
+                    let valPrem = calcRepCard.prem;
+                    let subtotalItem = calcRepCard.tot;
 
                     let incluido = item._incluirEnPdf !== false;
 
@@ -2870,9 +2884,9 @@
         }
 
         const TARIFAS_BLACK_WEEK_REPORTE = {
-            clasica:    { totalNormal: 420, totalDesc: 336, inicial: 120, adicional: 216, pct2026: "23%", utilidad: 77280,  label: "Clásica Familiar ($336.000)" },
+            clasica:    { totalNormal: 420, totalDesc: 336, inicial: 120, adicional: 216, pct2026: "23%", utilidad: 77280,  label: "Clásica Familiar / Especial ($336.000)" },
             bipersonal: { totalNormal: 270, totalDesc: 216, inicial: 90,  adicional: 126, pct2026: "21%", utilidad: 45360,  label: "Edición Especial / Bipersonal ($216.000)" },
-            premium:    { totalNormal: 520, totalDesc: 416, inicial: 150, adicional: 266, pct2026: "23%", utilidad: 95680,  label: "Premium ($416.000)" },
+            premium:    { totalNormal: 520, totalDesc: 416, inicial: 160, adicional: 256, pct2026: "23%", utilidad: 95680,  label: "Premium ($416.000)" },
             vip:        { totalNormal: 620, totalDesc: 496, inicial: 200, adicional: 296, pct2026: "23%", utilidad: 114080, label: "VIP Gold ($496.000)" },
             diamante:   { totalNormal: 1070, totalDesc: 856, inicial: 300, adicional: 556, pct2026: "21%", utilidad: 179760, label: "Diamante Edición Limitada ($856.000)" }
         };
