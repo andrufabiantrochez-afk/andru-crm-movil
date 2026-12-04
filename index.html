@@ -23,6 +23,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
     <!-- SheetJS para leer Excel (.xlsx, .xls, .csv) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Tesseract.js para extracción OCR desde imágenes de tablas -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     
     <style>
         :root {
@@ -527,6 +529,9 @@
             <button class="btn-orden" style="background: #f3e8ff; color: #6b21a8; border-color: #d8b4fe;" onclick="abrirModalImportarSlack()">
                 📤 Base Slack
             </button>
+            <button class="btn-orden" style="background: #fffbeb; color: #b45309; border-color: #fcd34d;" onclick="abrirModalCampanasImagen()">
+                📣 Campañas
+            </button>
         </div>
     </div>
 
@@ -777,11 +782,11 @@
                 <div class="form-group">
                     <label>Referencia / Plan</label>
                     <select id="rep-referencia" class="form-input" onchange="aplicarCalculoBlackWeekReporte()">
-                        <option value="clasica">Clásica Familiar/Esp. ($420k ➔ $336k)</option>
-                        <option value="bipersonal">Bipersonal ($270k ➔ $216k)</option>
-                        <option value="premium">Premium ($520k ➔ $416k)</option>
-                        <option value="vip">VIP Gold ($620k ➔ $496k)</option>
-                        <option value="diamante">Diamante Plus ($1.070k ➔ $856k)</option>
+                        <option value="clasica">Clásica Familiar ($420k ➔ $336k | Ini: $120k)</option>
+                        <option value="bipersonal">Edición Especial / Bipersonal ($270k ➔ $216k | Ini: $120k)</option>
+                        <option value="premium">Premium ($520k ➔ $416k | Ini: $160k)</option>
+                        <option value="vip">VIP Gold ($620k ➔ $496k | Ini: $200k)</option>
+                        <option value="diamante">Diamante Plus ($1.070k ➔ $856k | Ini: $300k)</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -923,6 +928,61 @@
                 <button id="btn-enviar-webhook-slack" class="btn-save" style="display:none; background:#4a154b;" onclick="enviarResumenASlack()">
                     🚀 Enviar Notificación a Slack
                 </button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- MODAL CAMPAÑAS (EXTRACCIÓN AUTOMÁTICA DESDE IMAGEN + BLACK FRIDAY 20% SOLO HOY) -->
+    <div class="modal" id="modal-campanas-imagen">
+        <div class="modal-content" style="max-width:470px;">
+            <div class="modal-title">
+                <span>📣 Campañas • Extractor Imagen + Black Friday</span>
+                <span style="cursor:pointer; font-size:18px;" onclick="cerrarModalCampanasImagen()">✕</span>
+            </div>
+
+            <div style="background:linear-gradient(135deg,#0f172a,#1e293b); border:1.5px solid #f59e0b; border-radius:9px; padding:9px 11px; font-size:11.5px; color:#fde047; line-height:1.4;">
+                🖤 <strong>Black Friday (-20% OFF • Solo Hoy • Cupos Limitados):</strong><br>
+                <span style="color:#e2e8f0;">Sube una captura o foto de tabla de clientes (JPG/PNG) y el sistema extraerá automáticamente <strong>Nombre, Cédula, Celular, Ciudad y Fecha</strong> para enviarles la promo por WhatsApp o guardarlos en el CRM.</span>
+            </div>
+
+            <div class="form-row-2">
+                <div class="form-group">
+                    <label>1. Subir Imagen de Tabla (JPG/PNG):</label>
+                    <input type="file" id="input-imagen-campana" accept="image/*" class="form-input" onchange="procesarImagenCampanaOCR(event)">
+                </div>
+                <div class="form-group">
+                    <label>Etiqueta de Campaña:</label>
+                    <input type="text" id="campana-etiqueta-lote" class="form-input" value="Black Friday Hoy" placeholder="Ej: Black Friday Hoy">
+                </div>
+            </div>
+
+            <div id="campana-ocr-estado" style="display:none; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; border-radius:8px; padding:8px 10px; font-size:11.5px; font-weight:700;">
+                ⏳ Analizando imagen y extrayendo filas...
+            </div>
+
+            <div class="form-group">
+                <label>💬 Mensaje Predeterminado Black Friday (20% OFF • Solo Hoy • Cupos Limitados):</label>
+                <textarea id="campana-mensaje-plantilla" class="wpp-textarea" style="min-height:115px; font-size:11.5px;">Hola {nombre}, ¿cómo vas? 😊 Te saluda *Andru*, tu ejecutivo comercial de *Previsér* 🌟.
+
+Te escribo rápido porque *ÚNICAMENTE POR EL DÍA DE HOY* tenemos habilitada nuestra campaña especial de *Black Friday* 🖤🔥 con el *20% DE DESCUENTO* en membresías (son *cupos limitados* para cierre de jornada).
+
+El *plan Clásica Familiar* te queda en *$336.000 todo el año* (te ahorras *$84.000* y accedes de inmediato a citas con especialistas sin filas y más de 2.000 aliados en salud y comercio para ti y tu familia). También aplica el *20% OFF* en Edición Especial ($216.000), Premium ($416.000), VIP Gold ($496.000) y Diamante ($856.000).
+
+⚠️ *Importante:* Los cupos son estrictamente limitados y se asignan en orden de respuesta *solo por hoy*. ¿Te aparto uno de los cupos disponibles de una vez? 📲🤝</textarea>
+            </div>
+
+            <div id="campana-preview-box" style="display:none; background:var(--finance-box-bg); border:1px solid var(--border-color); border-radius:8px; padding:9px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
+                    <span id="campana-resumen-conteo" style="font-size:11.5px; font-weight:800; color:#059669;">✅ 0 registros extraídos</span>
+                    <button type="button" onclick="agregarFilaManualCampana()" style="background:#e0e7ff; color:#1e40af; border:1px solid #bfdbfe; border-radius:6px; padding:3px 7px; font-size:10px; font-weight:800; cursor:pointer;">➕ Fila</button>
+                </div>
+                <div id="campana-lista-extraidos" style="max-height:210px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-top:2px;">
+                <button type="button" onclick="copiarMensajeCampanaPlantilla()" style="flex:1; background:#475569; color:#fff; padding:10px; border-radius:8px; border:none; font-weight:800; font-size:11.5px; cursor:pointer;">📋 Copiar Mensaje</button>
+                <button type="button" id="btn-guardar-campana-crm" class="btn-save" style="flex:2; margin-top:0; background:#003380; display:none;" onclick="guardarCampanaEnCRM()">💾 Guardar en CRM (Datos Black)</button>
             </div>
         </div>
     </div>
@@ -1572,7 +1632,303 @@
                 return;
             }
 
-            cargarDatosMovil();
+    
+        // =========================================================================
+        // MÓDULO DE CAMPAÑAS: EXTRACCIÓN AUTOMÁTICA OCR DESDE IMAGEN + BLACK FRIDAY
+        // =========================================================================
+        let registrosCampanaExtraidos = [];
+
+        function abrirModalCampanasImagen() {
+            registrosCampanaExtraidos = [];
+            const inp = document.getElementById('input-imagen-campana');
+            if (inp) inp.value = '';
+            const box = document.getElementById('campana-preview-box');
+            if (box) box.style.display = 'none';
+            const est = document.getElementById('campana-ocr-estado');
+            if (est) est.style.display = 'none';
+            const btnSave = document.getElementById('btn-guardar-campana-crm');
+            if (btnSave) btnSave.style.display = 'none';
+            document.getElementById('modal-campanas-imagen').style.display = 'flex';
+        }
+
+        function cerrarModalCampanasImagen() {
+            document.getElementById('modal-campanas-imagen').style.display = 'none';
+        }
+
+        function copiarMensajeCampanaPlantilla() {
+            const txt = document.getElementById('campana-mensaje-plantilla').value;
+            if (!txt) return;
+            navigator.clipboard.writeText(txt).then(() => {
+                alert("📋 Mensaje de campaña Black Friday copiado al portapapeles.");
+            }).catch(() => alert("⚠️ No se pudo copiar automáticamente."));
+        }
+
+        function preprocesarImagenParaOCR(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        const escala = img.width < 1600 ? 2 : 1.35;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.round(img.width * escala);
+                        canvas.height = Math.round(img.height * escala);
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        ctx.filter = 'grayscale(100%) contrast(145%)';
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/png'));
+                    };
+                    img.onerror = reject;
+                    img.src = e.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function parsearFilasTablaOCR(textoOCR) {
+            const lineas = textoOCR.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 8);
+            const ciudadesConocidas = [
+                'SANTANDER DE QUILICHAO', 'SANTANDER DE QUILICH', 'BUGALAGRANDE', 'VALLE DEL CAUCA',
+                'PALMIRA', 'CALI', 'PRADERA', 'JAMUNDI', 'FLORIDA', 'CANDELARIA', 'EL CERRITO',
+                'CERRITO', 'ROZO', 'YUMBO', 'BUGA', 'TULUA', 'GUACARI', 'YOTOCO', 'ZARZAL', 'CARTAGO'
+            ];
+            const resultados = [];
+            const telefonosVistos = new Set();
+
+            for (const lineaRaw of lineas) {
+                const matchesCel = lineaRaw.match(/\b3\d{9}\b/g);
+                if (!matchesCel || matchesCel.length === 0) continue;
+
+                const celularPrincipal = matchesCel[0];
+                if (telefonosVistos.has(celularPrincipal)) continue;
+                telefonosVistos.add(celularPrincipal);
+
+                const celularSecundario = matchesCel.length > 1 ? matchesCel[1] : "";
+
+                const todosNumeros = lineaRaw.match(/\b\d{6,11}\b/g) || [];
+                let cedulaDetectada = "";
+                let contratoDetectado = "";
+                for (const num of todosNumeros) {
+                    if (matchesCel.includes(num)) continue;
+                    if (num.length >= 7 && num.length <= 10 && !cedulaDetectada) {
+                        cedulaDetectada = num;
+                    } else if (num.length >= 4 && num.length <= 6 && !contratoDetectado) {
+                        contratoDetectado = num;
+                    }
+                }
+
+                let segmentoEntreCedYCel = lineaRaw;
+                if (cedulaDetectada) {
+                    const idxCed = lineaRaw.indexOf(cedulaDetectada);
+                    if (idxCed >= 0) segmentoEntreCedYCel = lineaRaw.slice(idxCed + cedulaDetectada.length);
+                }
+                const idxCel = segmentoEntreCedYCel.indexOf(celularPrincipal);
+                if (idxCel > 0) {
+                    segmentoEntreCedYCel = segmentoEntreCedYCel.slice(0, idxCel);
+                }
+
+                let nombreLimpio = segmentoEntreCedYCel
+                    .replace(/[^A-ZÁÉÍÓÚÑÜ\s]/gi, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toUpperCase();
+
+                if (nombreLimpio.length < 4) {
+                    const bloquesPalabras = lineaRaw.match(/[A-ZÁÉÍÓÚÑ]{2,}(?:\s+[A-ZÁÉÍÓÚÑ]{2,}){1,4}/g) || [];
+                    nombreLimpio = (bloquesPalabras[0] || "CLIENTE BLACK FRIDAY").toUpperCase();
+                }
+
+                const lineaMayus = lineaRaw.toUpperCase();
+                let ciudadDetectada = "Palmira";
+                for (const ciu of ciudadesConocidas) {
+                    if (lineaMayus.includes(ciu)) {
+                        ciudadDetectada = ciu.includes('SANTANDER') ? 'Santander de Quilichao' : (ciu.charAt(0) + ciu.slice(1).toLowerCase());
+                        break;
+                    }
+                }
+
+                const matchFecha = lineaRaw.match(/\b(20\d{2}[-\/]\d{2}[-\/]\d{2})\b/);
+                const fechaOrig = matchFecha ? matchFecha[1] : "";
+
+                resultados.push({
+                    nombre: nombreLimpio,
+                    celular: celularPrincipal,
+                    telefonoAlt: celularSecundario,
+                    cedula: cedulaDetectada,
+                    contrato: contratoDetectado,
+                    ciudad: ciudadDetectada,
+                    fechaOrig: fechaOrig
+                });
+            }
+
+            return resultados;
+        }
+
+        async function procesarImagenCampanaOCR(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const estadoEl = document.getElementById('campana-ocr-estado');
+            const previewBox = document.getElementById('campana-preview-box');
+            const btnSave = document.getElementById('btn-guardar-campana-crm');
+
+            if (typeof Tesseract === 'undefined') {
+                alert("⏳ El motor OCR aún está cargando. Intenta de nuevo en 3 segundos.");
+                return;
+            }
+
+            estadoEl.style.display = 'block';
+            estadoEl.innerText = "⏳ Procesando imagen y extrayendo datos de clientes (puede tardar 5-10 seg)...";
+            previewBox.style.display = 'none';
+            btnSave.style.display = 'none';
+
+            try {
+                const imgDataUrl = await preprocesarImagenParaOCR(file);
+                const worker = await Tesseract.createWorker('spa', 1, {
+                    logger: m => {
+                        if (m.status === 'recognizing text') {
+                            const pct = Math.round((m.progress || 0) * 100);
+                            estadoEl.innerText = `🔍 Leyendo tabla de imagen... ${pct}%`;
+                        }
+                    }
+                });
+                const ret = await worker.recognize(imgDataUrl);
+                await worker.terminate();
+
+                registrosCampanaExtraidos = parsearFilasTablaOCR(ret.data.text || "");
+
+                if (registrosCampanaExtraidos.length === 0) {
+                    estadoEl.innerText = "⚠️ No se detectaron celulares claros en la imagen. Puedes agregar filas manuales o probar con una captura más nítida.";
+                    previewBox.style.display = 'block';
+                    renderizarListaCampanaExtraidos();
+                    return;
+                }
+
+                estadoEl.style.display = 'none';
+                previewBox.style.display = 'block';
+                btnSave.style.display = 'block';
+                renderizarListaCampanaExtraidos();
+            } catch (err) {
+                estadoEl.innerText = "❌ Error leyendo la imagen: " + err.message;
+            }
+        }
+
+        function agregarFilaManualCampana() {
+            registrosCampanaExtraidos.push({
+                nombre: "NUEVO CLIENTE",
+                celular: "",
+                telefonoAlt: "",
+                cedula: "",
+                contrato: "",
+                ciudad: "Palmira",
+                fechaOrig: ""
+            });
+            document.getElementById('campana-preview-box').style.display = 'block';
+            document.getElementById('btn-guardar-campana-crm').style.display = 'block';
+            renderizarListaCampanaExtraidos();
+        }
+
+        function actualizarCampoCampana(idx, campo, valor) {
+            if (!registrosCampanaExtraidos[idx]) return;
+            registrosCampanaExtraidos[idx][campo] = valor;
+        }
+
+        function eliminarFilaCampana(idx) {
+            registrosCampanaExtraidos.splice(idx, 1);
+            renderizarListaCampanaExtraidos();
+        }
+
+        function enviarWppDirectoCampana(idx) {
+            const reg = registrosCampanaExtraidos[idx];
+            if (!reg) return;
+            const cel = String(reg.celular || "").replace(/\D/g, '').slice(0, 10);
+            if (cel.length < 7) {
+                alert("⚠️ Verifica el número de celular antes de enviar.");
+                return;
+            }
+            let primerNombre = (reg.nombre || "Cliente").trim().split(' ')[0];
+            primerNombre = primerNombre.charAt(0).toUpperCase() + primerNombre.slice(1).toLowerCase();
+
+            const plantilla = document.getElementById('campana-mensaje-plantilla').value || "";
+            const mensajeFinal = plantilla.replace(/\{nombre\}/gi, primerNombre);
+            const prefijo = cel.length === 10 ? '57' : '';
+            window.open(`https://api.whatsapp.com/send?phone=${prefijo}${cel}&text=${encodeURIComponent(mensajeFinal)}`, '_blank');
+        }
+
+        function renderizarListaCampanaExtraidos() {
+            const listaEl = document.getElementById('campana-lista-extraidos');
+            const resumenEl = document.getElementById('campana-resumen-conteo');
+            if (!listaEl) return;
+
+            resumenEl.innerText = `✅ ${registrosCampanaExtraidos.length} cliente(s) extraídos listos`;
+            listaEl.innerHTML = registrosCampanaExtraidos.map((r, idx) => `
+                <div style="background:var(--bg-surface); border:1px solid var(--border-color); border-left:4px solid #f59e0b; border-radius:8px; padding:7px 8px; display:flex; flex-direction:column; gap:5px;">
+                    <div style="display:flex; gap:5px; align-items:center;">
+                        <input type="text" value="${escaparComillasJS(r.nombre)}" onchange="actualizarCampoCampana(${idx}, 'nombre', this.value)" class="form-input" style="padding:5px 7px; font-size:11px; font-weight:800; flex:1;" placeholder="Nombre completo">
+                        <button type="button" onclick="enviarWppDirectoCampana(${idx})" style="background:#16a34a; color:#fff; border:none; border-radius:6px; padding:5px 8px; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap;">💬 Wpp</button>
+                        <button type="button" onclick="eliminarFilaCampana(${idx})" style="background:#fee2e2; color:#b91c1c; border:none; border-radius:6px; padding:5px 7px; font-size:10.5px; font-weight:800; cursor:pointer;">✕</button>
+                    </div>
+                    <div style="display:grid; grid-template-columns:1.1fr 1fr 0.9fr; gap:4px;">
+                        <input type="tel" value="${escaparComillasJS(r.celular)}" onchange="actualizarCampoCampana(${idx}, 'celular', this.value)" class="form-input" style="padding:4px 6px; font-size:10.5px;" placeholder="Celular">
+                        <input type="text" value="${escaparComillasJS(r.cedula)}" onchange="actualizarCampoCampana(${idx}, 'cedula', this.value)" class="form-input" style="padding:4px 6px; font-size:10.5px;" placeholder="Cédula">
+                        <input type="text" value="${escaparComillasJS(r.ciudad)}" onchange="actualizarCampoCampana(${idx}, 'ciudad', this.value)" class="form-input" style="padding:4px 6px; font-size:10.5px;" placeholder="Ciudad">
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function guardarCampanaEnCRM() {
+            const validos = registrosCampanaExtraidos.filter(r => String(r.celular || "").replace(/\D/g, '').length >= 7);
+            if (validos.length === 0) {
+                alert("⚠️ No hay registros con celular válido para guardar.");
+                return;
+            }
+
+            const btn = document.getElementById('btn-guardar-campana-crm');
+            const etiqueta = document.getElementById('campana-etiqueta-lote').value.trim() || "Black Friday Hoy";
+            btn.disabled = true;
+            btn.innerText = "⏳ Guardando en Firebase...";
+
+            try {
+                const batch = db.batch();
+                validos.forEach(reg => {
+                    const docRef = db.collection("prospectos").doc();
+                    const celLimpio = String(reg.celular).replace(/\D/g, '').slice(0, 10);
+                    const notaExtra = [
+                        reg.contrato ? `Contrato: ${reg.contrato}` : '',
+                        reg.fechaOrig ? `Fecha orig: ${reg.fechaOrig}` : '',
+                        reg.telefonoAlt ? `Tel alt: ${reg.telefonoAlt}` : ''
+                    ].filter(Boolean).join(' | ');
+
+                    batch.set(docRef, {
+                        nombre: (reg.nombre || "CLIENTE BLACK FRIDAY").toUpperCase(),
+                        celular: celLimpio,
+                        cedula_prospecto: reg.cedula || "",
+                        ciudad_prospecto: reg.ciudad || "Palmira",
+                        empresa_interes: "Campaña Black Friday (-20%)",
+                        nota_seguimiento: `[BLACK] [${etiqueta}] ${notaExtra}`.trim(),
+                        fecha_registro: new Date().toISOString(),
+                        origen: "Black Friday Imagen",
+                        estado: "En gestión"
+                    });
+                });
+
+                await batch.commit();
+                alert(`🎉 ¡Listo! Se guardaron ${validos.length} clientes en "Datos Black" con la campaña "${etiqueta}".`);
+                cerrarModalCampanasImagen();
+                cambiarVista('datos_black', true);
+            } catch (err) {
+                alert("❌ Error al guardar campaña: " + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "💾 Guardar en CRM (Datos Black)";
+            }
+        }
+
+        cargarDatosMovil();
         }
 
         function limpiarFiltrosCompletos() {
@@ -1961,15 +2317,15 @@
             const tot = sus + adic + prem;
 
             if (esItemBlackWeek(item)) {
-                // Cuotas iniciales fijas (nunca se alteran en campaña Black; el descuento se absorbe en Aporte Adicional):
-                // Clásica Especial / Familiar: $120.000 | Premium: $160.000 | VIP: $200.000 | Diamante: $300.000 | Bipersonal: $90.000
+                // Cuotas iniciales fijas:
+                // Edición Especial / Bipersonal: $120.000 | Clásica Familiar: $120.000 | Premium: $160.000 | VIP: $200.000 | Diamante: $300.000
                 const totRedondeado = Math.round(tot);
                 let inicialFijaBW = sus;
                 if (ref === "clasica" || totRedondeado === 336000) inicialFijaBW = 120000;
+                else if (ref === "bipersonal" || ref === "edicion especial" || totRedondeado === 216000) inicialFijaBW = 120000;
                 else if (ref === "premium" || totRedondeado === 416000) inicialFijaBW = 160000;
                 else if (ref === "vip" || ref === "vip gold" || totRedondeado === 496000) inicialFijaBW = 200000;
                 else if (ref === "diamante" || totRedondeado === 856000) inicialFijaBW = 300000;
-                else if (ref === "bipersonal" || ref === "edicion especial" || totRedondeado === 216000) inicialFijaBW = 90000;
 
                 const susFinal = totRedondeado >= inicialFijaBW ? inicialFijaBW : sus;
                 const adicFinal = totRedondeado >= inicialFijaBW ? Math.max(0, totRedondeado - inicialFijaBW) : adic;
@@ -2079,7 +2435,7 @@
             switch (tipo) {
                 case 'black_days':
                     const saludoCap = saludo.charAt(0).toUpperCase() + saludo.slice(1);
-                    return `Hola ${nombre}, cómo vas?  ${saludoCap}😊 Te saluda *Andru*, tu asesor de *Previser*.\n\nMira, estaba revisando aquí el sistema y veo que tu membresía se encuentra inactiva desde hace un tiempo. Te cuento que en Previser estamos en *Black Week* y por eso nos habilitaron unos pocos cupos con el *20% de descuento* para reactivar antiguos afiliados.\n\nEl que más se están llevando es el *plan Clásica Familiar*, que te queda en *$336.000 todo el año* (te ahorras *$84.000* y vuelves a tener especialistas sin filas y descuentos médicos para tu familia).\n\nIgual en la imagen te dejo los valores por si prefieres el VIP Gold, Premium, Edición Especial o Diamante.\n\nEso sí, los cupos son limitados y se asignan en orden de respuesta: la campaña va *hasta el viernes 4 de diciembre o hasta agotar existencias* (lo que pase primero) ⏳.\n\nQuise avisarte primero a ti antes de ofrecerlos por fuera; quedo muy atento a tu amable respuesta para saber si *te aparto el tuyo* de una vez o si quieres que te recuerde *qué incluye tu plan* 🤝.`;
+                    return `Hola ${nombre}, ¿cómo vas? ${saludoCap} 😊 Te saluda *Andru*, tu ejecutivo comercial de *Previsér* 🌟.\n\nTe escribo rápido porque *ÚNICAMENTE POR EL DÍA DE HOY* tenemos habilitada nuestra campaña especial de *Black Friday* 🖤🔥 con el *20% DE DESCUENTO* en membresías (son *cupos limitados* para cierre de jornada).\n\nEl que más están llevando hoy es el *plan Clásica Familiar*, que te queda en *$336.000 todo el año* (te ahorras *$84.000* y accedes de inmediato a citas con especialistas sin filas y más de 2.000 aliados en salud y comercio para ti y tu familia).\n\nTambién aplica el *20% OFF* en *Edición Especial ($216.000)*, *Premium ($416.000)*, *VIP Gold ($496.000)* y *Diamante ($856.000)*.\n\n⚠️ *Importante:* Los cupos son estrictamente limitados y se asignan en orden de respuesta *solo por hoy*.\n\n¿Te aparto uno de los cupos disponibles de una vez o te envío los detalles de lo que incluye tu plan? 📲🤝`;
 
                 case 'cobro_amable':
                     return `Hola ${nombre} 👋, espero que estés teniendo ${deseo}.\n\nPaso por aquí para recordarte amablemente el pago de tu membresía Previser del día de hoy *${diaHoy}*${textoSaldo}.\n\nSi deseas realizarlo por transferencia o convenio y necesitas que te envíe los medios de pago o te oriente, me avisas por aquí. ¡Quedo atento! 🙌`;
@@ -2884,8 +3240,8 @@
         }
 
         const TARIFAS_BLACK_WEEK_REPORTE = {
-            clasica:    { totalNormal: 420, totalDesc: 336, inicial: 120, adicional: 216, pct2026: "23%", utilidad: 77280,  label: "Clásica Familiar / Especial ($336.000)" },
-            bipersonal: { totalNormal: 270, totalDesc: 216, inicial: 90,  adicional: 126, pct2026: "21%", utilidad: 45360,  label: "Edición Especial / Bipersonal ($216.000)" },
+            clasica:    { totalNormal: 420, totalDesc: 336, inicial: 120, adicional: 216, pct2026: "23%", utilidad: 77280,  label: "Clásica Familiar ($336.000)" },
+            bipersonal: { totalNormal: 270, totalDesc: 216, inicial: 120, adicional: 96,  pct2026: "21%", utilidad: 45360,  label: "Edición Especial / Bipersonal ($216.000)" },
             premium:    { totalNormal: 520, totalDesc: 416, inicial: 160, adicional: 256, pct2026: "23%", utilidad: 95680,  label: "Premium ($416.000)" },
             vip:        { totalNormal: 620, totalDesc: 496, inicial: 200, adicional: 296, pct2026: "23%", utilidad: 114080, label: "VIP Gold ($496.000)" },
             diamante:   { totalNormal: 1070, totalDesc: 856, inicial: 300, adicional: 556, pct2026: "21%", utilidad: 179760, label: "Diamante Edición Limitada ($856.000)" }
